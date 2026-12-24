@@ -24,4 +24,24 @@ contract ReleaseRegistry {
         p.threshold = threshold;
         p.exists = true;
     }
+
+    struct Release {
+    bytes32 fileHash;
+    uint256 approvals;
+    mapping(address => bool) approvedBy;
+}
+
+mapping(bytes32 => mapping(string => Release)) public releases;
+
+function proposeRelease(bytes32 id, string calldata version, bytes32 fileHash) external {
+    require(projects[id].isMaintainer[msg.sender], "Not a maintainer");
+    require(fileHash != bytes32(0), "Empty hash");
+
+    Release storage r = releases[id][version];
+    require(r.fileHash == bytes32(0), "Version exists");
+
+    r.fileHash = fileHash;
+    r.approvals = 1;
+    r.approvedBy[msg.sender] = true;
+}
 }
