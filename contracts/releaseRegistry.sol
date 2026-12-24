@@ -19,10 +19,10 @@ contract ReleaseRegistry {
     mapping(bytes32 => mapping(string => Release)) public releases;
     mapping(bytes32 => mapping(bytes32 => string)) public hashToVersion;
 
-    event ProjectCreated(bytes32 id, address creator, uint256 threshold);
-    event ReleaseProposed(bytes32 id, string version, bytes32 fileHash, address by);
-    event ReleaseApproved(bytes32 id, string version, address by);
-    event ReleaseRevoked(bytes32 id, string version, address by);
+    event ProjectCreated(bytes32 indexed id, address creator, uint256 threshold);
+    event ReleaseProposed(bytes32 indexed id, string version, bytes32 fileHash, address by);
+    event ReleaseApproved(bytes32 indexed id, string version, address by);
+    event ReleaseRevoked(bytes32 indexed id, string version, address by);
 
     function createProject(bytes32 name, address[] calldata maintainers, uint256 threshold)
         external
