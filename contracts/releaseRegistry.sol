@@ -44,4 +44,16 @@ function proposeRelease(bytes32 id, string calldata version, bytes32 fileHash) e
     r.approvals = 1;
     r.approvedBy[msg.sender] = true;
 }
+
+function approveRelease(bytes32 id, string calldata version, bytes32 fileHash) external {
+    require(projects[id].isMaintainer[msg.sender], "Not a maintainer");
+
+    Release storage r = releases[id][version];
+    require(r.fileHash != bytes32(0), "Release not found");
+    require(r.fileHash == fileHash, "Hash mismatch");
+    require(!r.approvedBy[msg.sender], "Already approved");
+
+    r.approvedBy[msg.sender] = true;
+    r.approvals += 1;
+}
 }
