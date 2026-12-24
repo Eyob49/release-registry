@@ -56,4 +56,16 @@ function approveRelease(bytes32 id, string calldata version, bytes32 fileHash) e
     r.approvedBy[msg.sender] = true;
     r.approvals += 1;
 }
+
+function getRelease(bytes32 id, string calldata version)
+    external
+    view
+    returns (bytes32 fileHash, uint256 approvals, uint256 threshold, bool approved)
+{
+    Release storage r = releases[id][version];
+    fileHash = r.fileHash;
+    approvals = r.approvals;
+    threshold = projects[id].threshold;
+    approved = fileHash != bytes32(0) && approvals >= threshold;
+}
 }
