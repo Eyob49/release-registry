@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release Gate</title>
+<style>
+:root{--bg:#fff;--fg:#17212b;--line:#c9d3dc;--go:#0b6e4f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#141b22;--fg:#e8eef3;--line:#34424f;--go:#3fbf8f;color-scheme:dark}}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:auto;padding:1rem}
+section{border-top:1px solid var(--line);padding:.5rem 0 1rem}
+input{display:block;box-sizing:border-box;width:100%;margin:.4rem 0;padding:.5rem;font:inherit}
+button{font:inherit;padding:.5rem 1rem;margin:.2rem .4rem .2rem 0;border:2px solid var(--go);background:none;color:var(--fg);cursor:pointer}
+#out{position:sticky;bottom:0;background:var(--bg);border:2px solid var(--go);padding:.75rem;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>Release Gate</h1>
+<p>A release is official only when enough maintainers approve its exact file.</p>
+
+<section>
+<label>Project ID<input id="pid" placeholder="0x…"></label>
+<label>Release file<input id="file" type="file"></label>
+<button data-act="verify">Check this file</button>
+</section>
+
+<section>
+<h2>Maintainers</h2>
+<label>Version<input id="ver" placeholder="v1"></label>
+<button data-act="propose">Propose file</button>
+<button data-act="approve">Approve file</button>
+<button data-act="revoke">Revoke version</button>
+</section>
+
+<section>
+<h2>New project</h2>
+<label>Project name<input id="name"></label>
+<label>Maintainer addresses, separated by commas<input id="people"></label>
+<label>Approvals needed<input id="need" type="number" min="2" value="2"></label>
+<button data-act="create">Create project</button>
+</section>
+
+<div id="out" role="status">Ready.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+<script>
+
+const ADDRESS = "0x949385F03E7254a1Bf23b18aA1cEE497D10414e2";
+
+const ABI = [
+  "function createProject(bytes32,address[],uint256) returns (bytes32)",
+  "function proposeRelease(bytes32,string,bytes32)",
+  "function approveRelease(bytes32,string,bytes32)",
+  "function revokeRelease(bytes32,string)",
+  "function hashToVersion(bytes32,bytes32) view returns (string)",
+  "function getRelease(bytes32,string) view returns (bytes32,uint256,uint256,bool,bool)",
+  "event ProjectCreated(bytes32 indexed id, address creator, uint256 threshold)"
+];
+const $ = id => document.getElementById(id);
+const val = id => $(id).value.trim();
+const show = text => $("out").textContent = text;
+
+async function fileHash() {
+  const file = $("file").files[0];
+  if (!file) throw new Error("Choose a file first.");
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return ethers.hexlify(new Uint8Array(digest));
+}
+
+// Reading needs no wallet
+function reader() {
+  const rpc = new ethers.JsonRpcProvider("https://ethereum-sepolia-rpc.publicnode.com");
+  return new ethers.Contract(ADDRESS, ABI, rpc);
+}
+
+// Writing is signed with MetaMask's selected account
+async function writer() {
+  if (!window.ethereum) throw new Error("MetaMask was not found.");
+  await window.ethereum.request({ method: "eth_requestAccounts" });
+  await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
+  const signer = await new ethers.BrowserProvider(window.ethereum).getSigner();
+  return new ethers.Contract(ADDRESS, ABI, signer);
+}
+
+async function send(txPromise) {
+  show("Confirm in MetaMask, then wait…");
+  const tx = await txPromise;
+  return tx.wait();
+}
+
+const actions = {
+  async verify() {
+    const c = reader(), id = val("pid");
+    const version = await c.hashToVersion(id, await fileHash());
+    if (!version) return show("Unknown file. It was never proposed for this project. Don't trust it.");
+    const [, got, need, approved, revoked] = await c.getRelease(id, version);
+    const status = revoked ? "REVOKED. Don't use it." : approved ? "APPROVED" : "NOT APPROVED YET";
+    show(`${version}: ${status}\n${got} of ${need} approvals`);
+  },
+  async propose() {
+    const c = await writer();
+    await send(c.proposeRelease(val("pid"), val("ver"), await fileHash()));
+    show("Proposed. Another maintainer needs to approve it.");
+  },
+  async approve() {
+    const c = await writer();
+    await send(c.approveRelease(val("pid"), val("ver"), await fileHash()));
+    show("Approval recorded.");
+  },
+  async revoke() {
+    const c = await writer();
+    await send(c.revokeRelease(val("pid"), val("ver")));
+    show("Release revoked.");
+  },
+  async create() {
+    const c = await writer();
+    const people = val("people").split(",").map(a => a.trim()).filter(Boolean);
+    const receipt = await send(c.createProject(ethers.id(val("name")), people, val("need")));
+    const event = receipt.logs.map(l => c.interface.parseLog(l)).find(e => e?.name === "ProjectCreated");
+    $("pid").value = event.args.id;
+    show("Project created. Save this ID:\n" + event.args.id);
+  }
+};
+
+document.querySelectorAll("button").forEach(button => button.onclick = async () => {
+  show("Working…");
+  try {
+    if (!ethers.isAddress(ADDRESS)) throw new Error("Put your contract address in index.html first.");
+    await actions[button.dataset.act]();
+  } catch (e) {
+    show("Failed: " + (e.reason || e.shortMessage || e.message));
+  }
+});
+</script>
+</body>
+</html>
